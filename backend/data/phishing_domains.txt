@@ -1,0 +1,3 @@
+﻿# SENTINEL - domaines malveillants connus
+# Un domaine par ligne, sans https:// ni chemin.
+# Les lignes commencant par # sont ignorees.

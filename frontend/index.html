@@ -1,0 +1,358 @@
+﻿<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SENTINEL Expert</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#24344c;--muted:#91a4bf;--txt:#e8effa;--accent:#52b7a5;--warn:#f0b45a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,Segoe UI,sans-serif}
+header{padding:22px 28px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;letter-spacing:1.5px}small,.muted{color:var(--muted)}main{padding:24px;max-width:1400px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:22px}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:17px}
+.kpi{font-size:28px;font-weight:700;margin-top:5px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 20px}
+input,button{background:#0b1627;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+button{cursor:pointer;background:#183b46;border-color:#28675f}button:hover{filter:brightness(1.2)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+.status{color:var(--accent)}.pill{padding:3px 8px;border:1px solid var(--line);border-radius:20px}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:16px}.scroll{overflow:auto}
+#detail{white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:12px;max-height:480px;overflow:auto}
+@media(max-width:800px){.layout{grid-template-columns:1fr}main{padding:14px}}
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+<style>
+#sentinel-geospatial-card{margin:24px 0;padding:20px;border:1px solid #263449;border-radius:14px;background:var(--card,#101827);color:inherit}
+#sentinel-geospatial-card .sg-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#sentinel-geospatial-card .sg-controls{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#sentinel-geospatial-card .sg-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);gap:14px}
+#sentinel-geospatial-map{height:480px;min-height:320px;border-radius:10px;background:#0b1220;z-index:1}
+#sentinel-geospatial-card .sg-side{max-height:480px;overflow:auto;border:1px solid #334155;border-radius:10px;padding:12px}
+#sentinel-geospatial-card .sg-item{padding:9px 0;border-bottom:1px solid #334155;font-size:.9rem;overflow-wrap:anywhere}
+#sentinel-geospatial-card .sg-muted{opacity:.72;font-size:.86rem}
+#sentinel-geospatial-card .sg-stats{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+#sentinel-geospatial-card .sg-stat{padding:8px 11px;border:1px solid #334155;border-radius:9px}
+#sentinel-geospatial-card button,#sentinel-geospatial-card select{cursor:pointer}
+@media(max-width:850px){#sentinel-geospatial-card .sg-layout{grid-template-columns:1fr}#sentinel-geospatial-card .sg-side{max-height:260px}#sentinel-geospatial-map{height:390px}}
+</style>
+</head><body>
+<header><div><h1>SENTINEL <span style="color:var(--accent)">EXPERT</span></h1><small>Cybersecurity Asset Intelligence · v0.2.0</small></div>
+<div><span id="api" class="pill">Connexion API…</span> <button onclick="loadAll()">Actualiser</button></div></header>
+<main>
+<div class="cards" style="display:none !important;" aria-hidden="true">
+ <div class="card"><div class="muted">Équipements inventoriés</div><div class="kpi" id="total">—</div></div>
+ <div class="card"><div class="muted">En ligne</div><div class="kpi" id="online">—</div></div>
+ <div class="card"><div class="muted">Ports locaux détectés</div><div class="kpi" id="ports">—</div></div>
+ <div class="card"><div class="muted">Événements collectés</div><div class="kpi" id="events">—</div></div>
+</div>
+<div class="panel">
+ <h3>Découverte réseau autorisée</h3>
+ <p class="muted">Scan TCP simple, limité à 4096 adresses et 64 ports. Ne scanne que les réseaux dont tu as l'autorisation.</p>
+ <div class="toolbar"><input id="cidr" placeholder="Ex. 192.168.10.0/24" style="min-width:230px">
+ <input id="portsInput" placeholder="Ports (ex. 22,80,443,3389)" style="min-width:250px">
+ <button onclick="scan()">Lancer le scan TCP</button></div><div id="scanResult" class="muted"></div>
+</div>
+<section class="panel" style="margin-top:16px">
+ <h3>Analyse des liens et détection du phishing</h3>
+ <p class="muted">Analyse locale de l'URL : usurpation de marque, domaines suspects, raccourcisseurs, redirections, schémas dangereux et téléchargements exécutables. Aucun lien n'est ouvert et aucune URL n'est transmise à un tiers.</p>
+ <div class="toolbar"><input id="urlInput" placeholder="https://exemple.com/connexion" style="flex:1;min-width:260px"><button onclick="analyzeURL()">Analyser le lien</button></div><div id="urlResult" class="muted"></div>
+ <div class="scroll"><table><thead><tr><th>Date</th><th>URL</th><th>Verdict</th><th>Score</th></tr></thead><tbody id="urlRows"></tbody></table></div>
+</section>
+<section class="panel" style="margin-top:16px"><h3>Threat Detection & CVE Intelligence</h3>
+ <div class="toolbar"><button onclick="syncKEV()">Synchroniser CISA KEV</button><button onclick="loadSecurity()">Actualiser les alertes</button><button onclick="location.href='/api/exports/report.pdf'">Rapport PDF</button><button onclick="location.href='/api/exports/assets.xlsx'">Inventaire Excel</button></div>
+ <p id="cveStatus" class="muted">Catalogue CVE non synchronisé.</p>
+ <div class="toolbar"><input id="nvdQuery" placeholder="Recherche NVD (ex. OpenSSH, Apache HTTP Server)" style="flex:1;min-width:250px"><button onclick="searchNVD()">Rechercher dans NVD</button></div><div id="nvdResults" class="muted"></div><div class="scroll"><table><thead><tr><th>Date</th><th>Actif</th><th>Règle</th><th>Sévérité</th><th>MITRE ATT&amp;CK</th></tr></thead><tbody id="threatRows"></tbody></table></div>
+</section>
+<div class="layout" style="margin-top:16px">
+ <section class="panel"><h3>Inventaire des équipements</h3><div class="toolbar">
+ <button onclick="location.href='/api/exports/assets.csv'">Exporter CSV</button><button onclick="location.href='/api/exports/assets.json'">Exporter JSON</button></div>
+ <div class="scroll"><table><thead><tr><th>Machine</th><th>IP</th><th>Système</th><th>État</th><th>Uptime</th></tr></thead><tbody id="assets"></tbody></table></div></section>
+ <section class="panel"><h3>Détail de l'équipement</h3><div id="detail" class="muted">Sélectionne une machine dans l'inventaire.</div></section>
+</div>
+<section class="panel" style="margin-top:16px"><h3>Événements récents</h3><div class="scroll"><table><thead><tr><th>Date</th><th>Machine</th><th>Source</th><th>Événement</th></tr></thead><tbody id="eventRows"></tbody></table></div></section>
+<p class="muted">Les CVE, le scoring de risque et les audits automatiques seront activés dans les prochaines étapes. Aucune CVE n'est déclarée confirmée dans cette version.</p>
+
+<section class="panel" id="sentinel-intel-modules" style="margin-top:16px">
+  <h3>Password Security &amp; OSINT Intelligence</h3>
+  <p class="muted">Audit cryptographique, vérification des compromissions et reconnaissance OSINT passive.</p>
+  <div class="panel" style="margin-top:12px">
+    <h4>Password Security Audit — robustesse</h4>
+    <div class="toolbar"><input id="ps-password" type="password" maxlength="1024" autocomplete="off" placeholder="Mot de passe à analyser"><button onclick="sentinelAnalyzePassword()">Analyser la robustesse</button></div>
+    <div id="ps-strength-result" class="muted">Aucune analyse effectuée.</div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <h4>Audit des paramètres cryptographiques</h4>
+    <div class="toolbar"><select id="ps-algorithm"><option>ARGON2ID</option><option>ARGON2I</option><option>ARGON2D</option><option>BCRYPT</option><option>PBKDF2-SHA256</option><option>PBKDF2-SHA512</option><option>SCRYPT</option><option>MD5</option><option>SHA-1</option></select><textarea id="ps-parameters" rows="2" style="min-width:260px" placeholder="Paramètres JSON">{"memory_kib":19456,"time_cost":2,"parallelism":1}</textarea><button onclick="sentinelAuditAlgorithm()">Auditer l’algorithme</button></div>
+    <div id="ps-hash-result" class="muted">Aucun audit effectué.</div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <h4>Identification du format d’une empreinte</h4>
+    <div class="toolbar"><input id="ps-hash-value" type="password" maxlength="4096" autocomplete="off" placeholder="Empreinte à identifier"><input id="ps-declared-algorithm" maxlength="32" placeholder="Algorithme déclaré (facultatif)"><button onclick="sentinelAuditHashFormat()">Analyser l’empreinte</button></div>
+    <div id="ps-format-result" class="muted">L’empreinte ne sera pas conservée.</div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <h4>Vérification des mots de passe compromis</h4>
+    <p class="muted">HIBP Pwned Passwords utilise une recherche par préfixe SHA-1. Le mot de passe en clair n’est pas transmis ni enregistré.</p>
+    <div class="toolbar"><input id="ps-breach-password" type="password" maxlength="1024" autocomplete="off" placeholder="Mot de passe à vérifier"><button onclick="sentinelCheckPasswordBreach()">Vérifier les compromissions</button></div>
+    <div id="ps-breach-result" class="muted"></div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <h4>Vérification des adresses e-mail compromises</h4>
+    <p class="muted">Verification via Orelys : detection des compromissions connues et affichage des resultats disponibles.</p>
+    <div class="toolbar"><input id="ps-breach-email" type="email" maxlength="254" placeholder="Adresse e-mail"><button onclick="sentinelCheckEmailBreach()">Vérifier l’adresse</button></div>
+    <div id="ps-email-result" class="muted"></div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+    <h4>OSINT Intelligence Scanner</h4>
+    <p class="muted">Reconnaissance passive : DNS, Certificate Transparency, IP publiques, technologies et en-têtes HTTP. Le domaine doit être explicitement autorisé par le serveur.</p>
+    <div class="toolbar"><input id="osint-domain" type="text" maxlength="253" placeholder="Domaine autorisé"><button onclick="sentinelRunOSINT()">Lancer le scan OSINT</button></div>
+    <div id="osint-result" class="muted">Aucun scan effectué.</div>
+  </div>
+  <div class="panel" style="margin-top:12px"><h4>Historique Password Security</h4><div id="ps-audit-history" class="muted">Chargement...</div></div>
+  <div class="panel" style="margin-top:12px"><h4>Historique OSINT</h4><div id="osint-history" class="muted">Chargement...</div></div>
+</section>
+
+</main>
+
+<section id="sentinel-geospatial-card">
+  <div class="sg-head">
+    <div>
+      <h2 style="margin:0">Geospatial Cyber Intelligence</h2>
+      <p class="sg-muted" style="margin:5px 0 0">Cartographie des actifs supervisés et des adresses IP publiques issues des scans OSINT</p>
+    </div>
+    <button type="button" onclick="sentinelLoadGeoMap()">Actualiser la carte</button>
+  </div>
+  <div class="sg-controls">
+    <label><input id="sentinel-geo-show-equipment" type="checkbox" checked onchange="sentinelRenderGeoMap()"> Positions Windows des équipements</label>
+    <label><input id="sentinel-geo-show-osint" type="checkbox" checked onchange="sentinelRenderGeoMap()"> Géolocalisation IP OSINT</label>
+    <label for="sentinel-geo-country">Pays OSINT</label>
+    <select id="sentinel-geo-country" onchange="sentinelRenderGeoMap()"><option value="">Tous les pays</option></select>
+    <label for="sentinel-geo-status-filter">État</label>
+    <select id="sentinel-geo-status-filter" onchange="sentinelRenderGeoMap()">
+      <option value="">Tous les états</option><option value="online">En ligne</option><option value="offline">Hors ligne</option>
+    </select>
+  </div>
+  <div class="sg-stats" id="sentinel-geo-stats"><span class="sg-stat">Chargement des données…</span></div>
+  <div class="sg-layout">
+    <div>
+      <div id="sentinel-geospatial-map" role="img" aria-label="Carte des équipements et des adresses IP géolocalisées"></div>
+      <p class="sg-muted" style="margin:8px 0 0">Bleu : position fournie par Windows. Orange : géolocalisation approximative d’une IP publique. Les positions IP ne sont pas des coordonnées GPS.</p>
+    </div>
+    <aside class="sg-side">
+      <h3 style="margin-top:0">Équipements et découvertes</h3>
+      <div id="sentinel-geo-list" class="sg-muted">Chargement…</div>
+      <p id="sentinel-geo-notice" class="sg-muted"></p>
+    </aside>
+  </div>
+  <p id="sentinel-geo-message" class="sg-muted" aria-live="polite">Initialisation de la carte…</p>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const $=id=>document.getElementById(id);
+function duration(s){if(!s)return "—";let d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return `${d}j ${h}h ${m}m`}
+async function api(path,opt){let r=await fetch(path,opt);let j=await r.json();if(!r.ok)throw Error(j.detail||r.statusText);return j}
+async function loadAll(){try{
+ let [a,e]=await Promise.all([api('/api/assets'),api('/api/events')]);$('api').textContent='API connectée';$('total').textContent=a.length;
+ $('online').textContent=a.filter(x=>x.status==='online').length;
+ $('ports').textContent=a.reduce((n,x)=>n+(x.listening_ports||[]).length,0);$('events').textContent=e.length;
+ $('assets').innerHTML=a.map(x=>`<tr><td><a href="#" onclick="detail('${x.id}');return false">${esc(x.hostname)}</a><br><small>${esc(x.os_name||'')}</small></td><td>${esc(x.primary_ip||'—')}</td><td>${esc(x.os_version||'—')}</td><td class="status">${esc(x.status)}</td><td>${duration(x.uptime_seconds)}</td></tr>`).join('')||'<tr><td colspan="5">Aucun équipement. Installe un agent ou lance une découverte.</td></tr>';
+ $('eventRows').innerHTML=e.slice(0,30).map(x=>`<tr><td>${esc(x.timestamp)}</td><td>${esc(x.asset_id||'—')}</td><td>${esc(x.source||'')}</td><td>${esc(x.message||'')}</td></tr>`).join('');
+ }catch(err){$('api').textContent='Erreur API';$('scanResult').textContent=err.message}}
+async function detail(id){try{let d=await api('/api/assets/'+id);$('detail').innerHTML=`<button onclick="runAudit('${esc(id)}')">Lancer l'audit non destructif</button><pre>${esc(JSON.stringify(d,null,2))}</pre>`}catch(e){$('detail').textContent=e.message}}
+async function runAudit(id){try{let r=await api('/api/audit/run/'+encodeURIComponent(id),{method:'POST'});$('detail').innerHTML+=`<h4>Audit ${esc(r.risk.level)} — ${r.risk.score}/100</h4><pre>${esc(JSON.stringify(r.findings,null,2))}</pre>`}catch(e){$('detail').textContent=e.message}}
+async function searchNVD(){let q=$('nvdQuery').value.trim();$('nvdResults').textContent='Recherche NVD…';try{let r=await api('/api/cve/nvd/search?q='+encodeURIComponent(q));$('nvdResults').innerHTML=`${r.total_results} résultat(s) — ${r.results.map(x=>`<p><b>${esc(x.cve_id)}</b> · ${esc(x.severity)} · CVSS ${esc(x.cvss??'n/d')}<br>${esc(x.description)}</p>`).join('')}<small>${esc(r.matching_note)}</small>`;loadSecurity()}catch(e){$('nvdResults').textContent=e.message}}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function scan(){let cidr=$('cidr').value.trim(),raw=$('portsInput').value.trim();let p=raw?raw.split(',').map(x=>Number(x.trim())):undefined;
+ $('scanResult').textContent='Scan en cours…';try{let r=await api('/api/discovery/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cidr,ports:p})});
+ $('scanResult').textContent=`Terminé : ${r.hosts_checked} hôtes, ${r.open_ports_found} port(s) ouvert(s). Résultats : `+JSON.stringify(r.results); }catch(e){$('scanResult').textContent='Erreur : '+e.message}}
+async function analyzeURL(){let url=$('urlInput').value.trim();$('urlResult').textContent='Analyse locale…';try{let r=await api('/api/url/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});$('urlResult').innerHTML=`<b>${esc(r.verdict.toUpperCase())} — score ${r.score}/100</b><br>${r.reasons.map(esc).join('<br>')}<br><small>${esc(r.disclaimer)}</small>`;loadSecurity()}catch(e){$('urlResult').textContent=e.message}}
+async function loadSecurity(){try{let [u,t,c]=await Promise.all([api('/api/url/history'),api('/api/threat/findings'),api('/api/cve/status')]);$('urlRows').innerHTML=u.map(x=>`<tr><td>${esc(x.created_at)}</td><td>${esc(x.url)}</td><td>${esc(x.verdict)}</td><td>${x.score}/100</td></tr>`).join('');$('threatRows').innerHTML=t.map(x=>`<tr><td>${esc(x.created_at)}</td><td>${esc(x.asset_id||'—')}</td><td>${esc(x.rule)}</td><td>${esc(x.severity)}</td><td>${esc(x.mitre_attack||'')}</td></tr>`).join('');$('cveStatus').textContent=`Catalogue : ${c.catalog_count} CVE/KEV — ${c.sources.map(x=>x.source+': '+x.status+' ('+x.last_sync+')').join(' · ')||'aucune source synchronisée'}`}catch(e){$('cveStatus').textContent=e.message}}
+async function syncKEV(){ $('cveStatus').textContent='Synchronisation CISA en cours…';try{let r=await api('/api/cve/sync/kev',{method:'POST'});$('cveStatus').textContent=`${r.imported} entrées KEV importées (${r.synced_at}).`;loadSecurity()}catch(e){$('cveStatus').textContent=e.message}}
+loadAll();loadSecurity();setInterval(loadAll,5000);
+
+function sentinelIntelColor(risk){
+  const v=String(risk||"").toLowerCase();
+  if(v.includes("critique"))return "#ef4444";
+  if(v.includes("élevé")||v.includes("eleve"))return "#f97316";
+  if(v.includes("modéré")||v.includes("modere"))return "#eab308";
+  if(v.includes("faible"))return "#22c55e";
+  return "#94a3b8";
+}
+function sentinelIntelRender(id,data){
+  const target=$(id), risk=data.risk_level||data.risk||"Indéterminé", color=sentinelIntelColor(risk);
+  const findings=(data.findings||[]).map(x=>"<li>"+esc(x)+"</li>").join("");
+  const recs=(data.recommendations||[]).map(x=>"<li>"+esc(x)+"</li>").join("");
+  const score=data.score==null?"":"<p><b>Score :</b> "+esc(data.score)+"/100</p>";
+  const entropy=data.entropy_bits==null?"":"<p><b>Entropie théorique :</b> "+esc(data.entropy_bits)+" bits</p>";
+  const params=data.parameters?"<p><b>Paramètres :</b> "+esc(JSON.stringify(data.parameters))+"</p>":"";
+  target.innerHTML="<div style='padding:10px;border-left:4px solid "+color+";background:#0f172a;border-radius:6px'><p><b>Risque :</b> <span style='color:"+color+"'>"+esc(risk)+"</span></p>"+score+entropy+params+"<p><b>Algorithme :</b> "+esc(data.algorithm||"—")+"</p>"+(findings?"<b>Constats</b><ul>"+findings+"</ul>":"<p>Aucun constat défavorable détecté.</p>")+(recs?"<b>Recommandations</b><ul>"+recs+"</ul>":"")+"<small>Audit : "+esc(data.audit_id??"—")+"</small></div>";
+}
+async function sentinelAnalyzePassword(){
+  const input=$("ps-password"), target=$("ps-strength-result"), password=input.value;
+  if(!password){target.textContent="Saisis un mot de passe.";return;}
+  input.value="";target.textContent="Analyse en cours...";
+  try{const d=await api("/api/password/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});sentinelIntelRender("ps-strength-result",d);sentinelLoadPasswordHistory();}
+  catch(e){target.textContent="Erreur : "+e.message;}
+}
+async function sentinelAuditAlgorithm(){
+  const target=$("ps-hash-result");
+  try{const parameters=JSON.parse($("ps-parameters").value||"{}");const d=await api("/api/password/hash-audit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({algorithm:$("ps-algorithm").value,parameters})});sentinelIntelRender("ps-hash-result",d);sentinelLoadPasswordHistory();}
+  catch(e){target.textContent="Erreur : "+e.message;}
+}
+async function sentinelAuditHashFormat(){
+  const input=$("ps-hash-value"),target=$("ps-format-result"),hash_value=input.value;
+  if(!hash_value){target.textContent="Saisis une empreinte.";return;}input.value="";target.textContent="Identification en cours...";
+  try{const d=await api("/api/password/hash-format-audit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hash_value,declared_algorithm:$("ps-declared-algorithm").value||null})});sentinelIntelRender("ps-format-result",d);sentinelLoadPasswordHistory();}
+  catch(e){target.textContent="Erreur : "+e.message;}
+}
+async function sentinelCheckPasswordBreach(){
+  const input=$("ps-breach-password"),target=$("ps-breach-result"),password=input.value;if(!password){target.textContent="Saisis un mot de passe.";return;}input.value="";target.textContent="Vérification HIBP en cours...";
+  try{const d=await api("/api/breach/password",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password})});target.textContent=d.pwned?"Mot de passe compromis : "+d.times_seen+" occurrence(s).":"Aucune occurrence trouvée dans Pwned Passwords.";}
+  catch(e){target.textContent="Erreur : "+e.message;}
+}
+async function sentinelCheckEmailBreach(){
+  const input=$("ps-breach-email"),target=$("ps-email-result"),email=input.value.trim();
+  if(!email){target.textContent="Saisis une adresse e-mail.";return;}
+  input.value="";
+  target.textContent="Verification Orelys en cours...";
+  try{
+    const d=await api("/api/breach/email",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});
+    const breaches=Array.isArray(d.breaches)?d.breaches:[];
+    const count=Number.isFinite(Number(d.count))?Number(d.count):breaches.length;
+    const hidden=Number.isFinite(Number(d.hidden))?Number(d.hidden):0;
+    const found=Boolean(d.found);
+    target.innerHTML=
+      "<p><b>Adresse verifiee :</b> "+esc(d.email||email)+"</p>"+
+      "<p><b>Resultat :</b> "+(found?"Compromissions detectees.":"Aucune compromission signalee.")+"</p>"+
+      "<p><b>Nombre de compromissions :</b> "+esc(count)+"</p>"+
+      "<p><b>Resultats masques :</b> "+esc(hidden)+"</p>"+
+      (breaches.length
+        ?"<details open><summary>Details des compromissions</summary><pre>"+esc(JSON.stringify(breaches,null,2))+"</pre></details>"
+        :(hidden>0?"<p>Certains resultats sont masques par le service.</p>":""));
+  }catch(e){
+    target.textContent="Erreur Orelys : "+e.message;
+  }
+}
+async function sentinelRunOSINT(){
+  const domain=$("osint-domain").value.trim(),target=$("osint-result");if(!domain){target.textContent="Saisis un domaine autorisé.";return;}target.textContent="Reconnaissance OSINT en cours...";
+  try{const d=await api("/api/osint/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({domain})});target.innerHTML="<p><b>Domaine :</b> "+esc(d.domain)+"</p><p><b>IP publiques :</b> "+esc((d.resolved_ips||[]).join(", "))+"</p><p><b>Sous-domaines :</b> "+esc(d.subdomain_count)+"</p><p><b>Technologies :</b> "+esc(JSON.stringify(d.technologies||[]))+"</p><p><b>En-têtes manquants :</b> "+esc((d.missing_security_headers||[]).join(", "))+"</p><details><summary>Résultat détaillé</summary><pre>"+esc(JSON.stringify(d,null,2))+"</pre></details>";sentinelLoadOSINTHistory();}
+  catch(e){target.textContent="Erreur OSINT : "+e.message;}
+}
+async function sentinelLoadPasswordHistory(){
+  const target=$("ps-audit-history");try{const d=await api("/api/password/audit-history?limit=50");if(!d.items||!d.items.length){target.textContent="Aucun audit enregistré.";return;}target.innerHTML="<p><b>"+esc(d.count)+" audit(s) récent(s)</b></p><div class='scroll'><table><thead><tr><th>Date</th><th>Type</th><th>Algorithme</th><th>Score</th><th>Risque</th></tr></thead><tbody>"+d.items.map(x=>"<tr><td>"+esc(x.created_at||"")+"</td><td>"+esc(x.audit_type||"")+"</td><td>"+esc(x.algorithm||"—")+"</td><td>"+(x.score==null?"—":esc(x.score+"/100"))+"</td><td>"+esc(x.risk_level||"")+"</td></tr>").join("")+"</tbody></table></div>";}catch(e){target.textContent="Historique indisponible : "+e.message;}
+}
+async function sentinelLoadOSINTHistory(){
+  const target=$("osint-history");try{const d=await api("/api/osint/history?limit=30");if(!d.items||!d.items.length){target.textContent="Aucun scan OSINT enregistré.";return;}target.innerHTML="<div class='scroll'><table><thead><tr><th>Date</th><th>Domaine</th><th>Sous-domaines</th></tr></thead><tbody>"+d.items.map(x=>"<tr><td>"+esc(x.created_at||"")+"</td><td>"+esc(x.domain||"")+"</td><td>"+esc(x.result?.subdomain_count??0)+"</td></tr>").join("")+"</tbody></table></div>";}catch(e){target.textContent="Historique OSINT indisponible : "+e.message;}
+}
+sentinelLoadPasswordHistory();sentinelLoadOSINTHistory();
+
+
+// SENTINEL_GEOSPATIAL_UI_V1
+let sentinelGeoMap = null;
+let sentinelGeoEquipmentLayer = null;
+let sentinelGeoOsintLayer = null;
+let sentinelGeoData = null;
+function sentinelGeoEscape(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function sentinelGeoPopup(title, rows) {
+  return "<strong>" + sentinelGeoEscape(title) + "</strong>" + rows.map(row => "<br>" + sentinelGeoEscape(row[0]) + " : " + sentinelGeoEscape(row[1])).join("");
+}
+function sentinelGeoInitMap() {
+  if (sentinelGeoMap) return true;
+  if (!window.L) return false;
+  sentinelGeoMap = L.map("sentinel-geospatial-map", {scrollWheelZoom:true}).setView([8, 18], 2);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(sentinelGeoMap);
+  sentinelGeoEquipmentLayer = L.layerGroup().addTo(sentinelGeoMap);
+  sentinelGeoOsintLayer = L.layerGroup().addTo(sentinelGeoMap);
+  return true;
+}
+function sentinelRenderGeoMap() {
+  if (!sentinelGeoData || !sentinelGeoInitMap()) return;
+  sentinelGeoEquipmentLayer.clearLayers();
+  sentinelGeoOsintLayer.clearLayers();
+  const showEquipment = document.getElementById("sentinel-geo-show-equipment").checked;
+  const showOsint = document.getElementById("sentinel-geo-show-osint").checked;
+  const country = document.getElementById("sentinel-geo-country").value;
+  const status = document.getElementById("sentinel-geo-status-filter").value;
+  const bounds = [];
+  let equipmentShown = 0, osintShown = 0;
+  if (showEquipment) {
+    (sentinelGeoData.equipment || []).forEach(item => {
+      if (status && String(item.status || "").toLowerCase() !== status) return;
+      if (!item.has_location || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) return;
+      const point = [Number(item.latitude), Number(item.longitude)];
+      L.circleMarker(point, {radius:9,color:"#60a5fa",weight:2,fillColor:"#2563eb",fillOpacity:.9})
+        .bindPopup(sentinelGeoPopup("Équipement · " + (item.hostname || item.id), [
+          ["Adresse IP", item.primary_ip || "—"], ["Statut", item.status || "inconnu"],
+          ["Site", item.site || "non renseigné"], ["Source", item.location_source || "Windows"],
+          ["Précision (m)", item.location_accuracy_m == null ? "non fournie" : item.location_accuracy_m],
+          ["Mise à jour", item.location_updated_at || "—"]
+        ])).addTo(sentinelGeoEquipmentLayer);
+      bounds.push(point); equipmentShown++;
+    });
+  }
+  if (showOsint) {
+    (sentinelGeoData.osint || []).forEach(item => {
+      if (country && String(item.country || "") !== country) return;
+      if (!item.has_location || !Number.isFinite(Number(item.latitude)) || !Number.isFinite(Number(item.longitude))) return;
+      const point = [Number(item.latitude), Number(item.longitude)];
+      L.circleMarker(point, {radius:7,color:"#fdba74",weight:2,fillColor:"#f97316",fillOpacity:.9})
+        .bindPopup(sentinelGeoPopup("IP publique · " + item.ip, [
+          ["Hôtes", (item.hosts || []).join(", ") || "—"], ["Domaine", item.domain || "—"],
+          ["Ville", item.city || "—"], ["Région", item.region || "—"], ["Pays", item.country || "—"],
+          ["FAI", item.isp || "—"], ["Organisation", item.org || "—"], ["Scan", item.scanned_at || "—"]
+        ])).addTo(sentinelGeoOsintLayer);
+      bounds.push(point); osintShown++;
+    });
+  }
+  const summary = sentinelGeoData.summary || {};
+  document.getElementById("sentinel-geo-stats").innerHTML =
+    '<span class="sg-stat"><b>' + (summary.equipment_total || 0) + '</b> équipements</span>' +
+    '<span class="sg-stat"><b>' + (summary.equipment_geolocated || 0) + '</b> positions Windows</span>' +
+    '<span class="sg-stat"><b>' + (summary.osint_ip_total || 0) + '</b> IP découvertes</span>' +
+    '<span class="sg-stat"><b>' + (summary.osint_ip_geolocated || 0) + '</b> IP avec position approximative</span>';
+  const countries = Array.from(new Set((sentinelGeoData.osint || []).map(x => x.country).filter(Boolean))).sort();
+  const selector = document.getElementById("sentinel-geo-country");
+  const current = selector.value;
+  if (selector.options.length !== countries.length + 1) {
+    selector.innerHTML = '<option value="">Tous les pays</option>' + countries.map(x => '<option value="' + sentinelGeoEscape(x) + '">' + sentinelGeoEscape(x) + '</option>').join("");
+    selector.value = countries.includes(current) ? current : "";
+  }
+  const list = document.getElementById("sentinel-geo-list");
+  const equipItems = (sentinelGeoData.equipment || []).map(x =>
+    '<div class="sg-item"><b>' + sentinelGeoEscape(x.hostname || x.id) + '</b><br>' +
+    sentinelGeoEscape(x.primary_ip || "IP inconnue") + ' · ' + sentinelGeoEscape(x.status || "inconnu") + '<br>' +
+    (x.has_location ? 'Position Windows : ' + sentinelGeoEscape(x.latitude) + ', ' + sentinelGeoEscape(x.longitude) : '<span class="sg-muted">Position Windows indisponible</span>') + '</div>'
+  ).join("");
+  const ipItems = (sentinelGeoData.osint || []).map(x =>
+    '<div class="sg-item"><b>' + sentinelGeoEscape(x.ip) + '</b><br>' +
+    sentinelGeoEscape([x.city, x.region, x.country].filter(Boolean).join(", ") || "Localisation non déterminée") + '<br>' +
+    '<span class="sg-muted">' + sentinelGeoEscape(x.domain || "") + '</span></div>'
+  ).join("");
+  list.innerHTML = (equipItems || '<p>Aucun équipement inventorié.</p>') + (ipItems || '<p>Aucun résultat IP OSINT.</p>');
+  document.getElementById("sentinel-geo-notice").textContent = sentinelGeoData.notice || "";
+  if (bounds.length) sentinelGeoMap.fitBounds(bounds, {padding:[24,24], maxZoom:5});
+  else sentinelGeoMap.setView([8,18], 2);
+  setTimeout(() => sentinelGeoMap.invalidateSize(), 100);
+  document.getElementById("sentinel-geo-message").textContent =
+    equipmentShown + " équipement(s) positionné(s) et " + osintShown + " IP OSINT cartographiée(s) avec les filtres actuels.";
+}
+async function sentinelLoadGeoMap() {
+  const message = document.getElementById("sentinel-geo-message");
+  message.textContent = "Chargement des données géospatiales…";
+  if (!sentinelGeoInitMap()) {
+    message.textContent = "La bibliothèque cartographique ne s'est pas chargée. Vérifie la connexion Internet puis actualise la page.";
+    return;
+  }
+  try {
+    sentinelGeoData = await api("/api/geospatial/map");
+    sentinelRenderGeoMap();
+  } catch (error) {
+    message.textContent = "Carte indisponible : " + (error && error.message ? error.message : String(error));
+  }
+}
+sentinelLoadGeoMap();
+
+</script></body></html>
